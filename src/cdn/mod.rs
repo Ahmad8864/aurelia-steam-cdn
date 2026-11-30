@@ -41,6 +41,7 @@ pub fn download_concurrency() -> usize {
 pub struct CDNClient {
     inner: Arc<InnerClient>,
     trusted_files: Arc<HashSet<String>>,
+    only_files: Option<Arc<HashSet<String>>>,
 }
 
 impl CDNClient {
@@ -50,6 +51,7 @@ impl CDNClient {
         Self {
             inner: Arc::new(inner),
             trusted_files: Arc::default(),
+            only_files: None,
         }
     }
 
@@ -68,6 +70,13 @@ impl CDNClient {
         self
     }
 
+    /// Write only these regular files (manifest paths). Other files are left
+    /// as they are and reported as reused.
+    pub fn with_only_files(mut self, paths: Arc<HashSet<String>>) -> Self {
+        self.only_files = Some(paths);
+        self
+    }
+
     pub fn with_server(connection: Arc<Connection>, server: CDNServer) -> Self {
         Self::with_servers(connection, vec![server])
     }
@@ -81,6 +90,7 @@ impl CDNClient {
         Ok(Self {
             inner: Arc::new(inner),
             trusted_files: Arc::default(),
+            only_files: None,
         })
     }
 
@@ -268,6 +278,7 @@ impl CDNClient {
         };
         let limit = Arc::new(tokio::sync::Semaphore::new(concurrency));
         let trusted = self.trusted_files.clone();
+        let only = self.only_files.clone();
         futures::stream::iter(regular.into_iter().map(Ok::<_, Error>))
             .try_for_each_concurrent(concurrency, |(file, full_path)| {
                 let limit = limit.clone();
@@ -275,11 +286,21 @@ impl CDNClient {
                 let on_progress = on_progress.clone();
                 let root = target_dir.clone();
                 let trusted = trusted.clone();
+                let only = only.clone();
                 async move {
                     if abort_signal
                         .as_ref()
                         .is_some_and(|s| s.load(Ordering::Relaxed))
                     {
+                        return Ok(());
+                    }
+                    if only
+                        .as_ref()
+                        .is_some_and(|only| !only.contains(&file.full_path()))
+                    {
+                        if let Some(cb) = &on_progress {
+                            cb(file.size(), true);
+                        }
                         return Ok(());
                     }
                     paths::unlink_symlink(&full_path)?;
