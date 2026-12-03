@@ -52,7 +52,7 @@ fn check_in_memory_len(size: u64) -> Result<(), Error> {
     Ok(())
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ChunkData {
     pub(super) sha: Vec<u8>,
     pub(super) crc: u32,
@@ -90,7 +90,7 @@ impl ChunkData {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ManifestFile {
     pub(super) inner: Arc<InnerClient>,
     pub(super) app_id: u32,

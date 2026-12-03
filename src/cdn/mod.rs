@@ -188,6 +188,32 @@ impl CDNClient {
             cb(manifest.original_size());
         }
 
+        self.download_from_manifest(
+            manifest,
+            depot_key,
+            target_dir,
+            verify_mode,
+            abort_signal,
+            on_progress,
+        )
+        .await
+    }
+
+    /// [`download_depot`](Self::download_depot) from a manifest already in
+    /// hand. Its chunks come through this client, whichever client fetched it.
+    pub async fn download_from_manifest(
+        &self,
+        manifest: DepotManifest,
+        depot_key: &[u8],
+        target_dir: impl AsRef<std::path::Path>,
+        verify_mode: bool,
+        abort_signal: Option<Arc<AtomicBool>>,
+        on_progress: Option<manifest::file::ProgressFn>,
+    ) -> Result<(), Error> {
+        let mut key_arr = [0u8; 32];
+        key_arr.copy_from_slice(&depot_key[..32]);
+        let mut manifest = manifest.with_client(&self.inner);
+        manifest.decrypt_filenames(key_arr)?;
         let target_dir = paths::prepare_root(target_dir.as_ref())?;
         let aborted = || {
             abort_signal

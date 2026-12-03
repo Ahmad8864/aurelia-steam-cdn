@@ -24,7 +24,7 @@ const PROTOBUF_PAYLOAD_MAGIC: u32 = 0x71F617D0;
 const MAX_MANIFEST_LEN: usize = 512 * 1024 * 1024;
 const PROTOBUF_METADATA_MAGIC: u32 = 0x1F4812BE;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DepotManifest {
     app_id: u32,
     depot_id: u32,
@@ -67,6 +67,15 @@ impl DepotManifest {
 
     pub fn files(&self) -> &Vec<ManifestFile> {
         &self.files
+    }
+
+    /// Fetch the files' chunks through `client` rather than the one that
+    /// fetched the manifest.
+    pub(crate) fn with_client(mut self, client: &Arc<InnerClient>) -> Self {
+        for file in &mut self.files {
+            file.inner = client.clone();
+        }
+        self
     }
 
     pub fn decrypt_filenames(&mut self, key: [u8; 32]) -> Result<(), ManifestError> {
