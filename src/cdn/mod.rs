@@ -177,8 +177,7 @@ impl CDNClient {
                 .ok()
         };
 
-        let mut key_arr = [0u8; 32];
-        key_arr.copy_from_slice(&depot_key[..32]);
+        let key_arr = depot_key_array(depot_key)?;
 
         let manifest = self
             .get_manifest(app_id, depot_id, manifest_id, request_code, Some(key_arr))
@@ -188,9 +187,9 @@ impl CDNClient {
             cb(manifest.original_size());
         }
 
-        self.download_from_manifest(
+        self.download_owned_manifest(
             manifest,
-            depot_key,
+            key_arr,
             target_dir,
             verify_mode,
             abort_signal,
@@ -203,15 +202,34 @@ impl CDNClient {
     /// hand. Its chunks come through this client, whichever client fetched it.
     pub async fn download_from_manifest(
         &self,
-        manifest: DepotManifest,
-        depot_key: &[u8],
+        manifest: &DepotManifest,
+        depot_key: [u8; 32],
         target_dir: impl AsRef<std::path::Path>,
         verify_mode: bool,
         abort_signal: Option<Arc<AtomicBool>>,
         on_progress: Option<manifest::file::ProgressFn>,
     ) -> Result<(), Error> {
-        let mut key_arr = [0u8; 32];
-        key_arr.copy_from_slice(&depot_key[..32]);
+        self.download_owned_manifest(
+            manifest.clone(),
+            depot_key,
+            target_dir,
+            verify_mode,
+            abort_signal,
+            on_progress,
+        )
+        .await
+    }
+
+    /// Download, consuming the manifest.
+    async fn download_owned_manifest(
+        &self,
+        manifest: DepotManifest,
+        key_arr: [u8; 32],
+        target_dir: impl AsRef<std::path::Path>,
+        verify_mode: bool,
+        abort_signal: Option<Arc<AtomicBool>>,
+        on_progress: Option<manifest::file::ProgressFn>,
+    ) -> Result<(), Error> {
         let mut manifest = manifest.with_client(&self.inner);
         manifest.decrypt_filenames(key_arr)?;
         let target_dir = paths::prepare_root(target_dir.as_ref())?;
@@ -397,9 +415,28 @@ impl CDNClient {
     }
 }
 
+/// First 32 bytes, or an error.
+fn depot_key_array(depot_key: &[u8]) -> Result<[u8; 32], Error> {
+    depot_key
+        .get(..32)
+        .and_then(|key| key.try_into().ok())
+        .ok_or_else(|| {
+            Error::Unexpected(format!("depot key is {} bytes, needs 32", depot_key.len()))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn depot_key_array_takes_32_bytes() {
+        let long: Vec<u8> = (0..40).collect();
+        let key = depot_key_array(&long).unwrap();
+        assert_eq!(key[..], long[..32]);
+        assert!(depot_key_array(&[0u8; 31]).is_err());
+        assert!(depot_key_array(&[]).is_err());
+    }
 
     #[test]
     fn concurrency_env_is_clamped() {
